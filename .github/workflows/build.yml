@@ -1,0 +1,259 @@
+# Builds Northerino for Windows: Chatterino 2.5.6 plus the changes below.
+name: Build Northerino
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Get Chatterino 2.5.6
+        uses: actions/checkout@v6
+        with:
+          repository: Chatterino/chatterino2
+          ref: v2.5.6
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Apply Northerino changes
+        shell: python
+        run: |
+          THEME = r'''
+          {
+           "colors": {
+            "accent": "#ff6e00",
+            "messages": {
+             "backgrounds": {
+              "alternate": "#08131f",
+              "regular": "#040d16"
+             },
+             "disabled": "#99040d16",
+             "highlightAnimationEnd": "#00e6e6e6",
+             "highlightAnimationStart": "#6ee6e6e6",
+             "selection": "#40ffffff",
+             "textColors": {
+              "caret": "#ffffff",
+              "chatPlaceholder": "#5d5555",
+              "link": "#4286f4",
+              "regular": "#ffffff",
+              "system": "#8c7f7f"
+             }
+            },
+            "scrollbars": {
+             "background": "#00000000",
+             "thumb": "#575757",
+             "thumbSelected": "#616161"
+            },
+            "splits": {
+             "background": "#040d16",
+             "dropPreview": "#300094ff",
+             "dropPreviewBorder": "#0094ff",
+             "dropTargetRect": "#000094ff",
+             "dropTargetRectBorder": "#000094ff",
+             "header": {
+              "background": "#0a1826",
+              "border": "#132438",
+              "focusedBackground": "#12263a",
+              "focusedBorder": "#1a3048",
+              "focusedText": "#84c1ff",
+              "text": "#ffffff"
+             },
+             "input": {
+              "background": "#091522",
+              "text": "#ffffff"
+             },
+             "messageSeperator": "#142538",
+             "resizeHandle": "#700094ff",
+             "resizeHandleBackground": "#200094ff"
+            },
+            "tabs": {
+             "liveIndicator": "#ff0000",
+             "rerunIndicator": "#c7c715",
+             "dividerLine": "#555555",
+             "highlighted": {
+              "backgrounds": {
+               "hover": "#0a1826",
+               "regular": "#0a1826",
+               "unfocused": "#0a1826"
+              },
+              "line": {
+               "hover": "#ee6166",
+               "regular": "#ee6166",
+               "unfocused": "#ee6166"
+              },
+              "text": "#eeeeee"
+             },
+             "newMessage": {
+              "backgrounds": {
+               "hover": "#0a1826",
+               "regular": "#0a1826",
+               "unfocused": "#0a1826"
+              },
+              "line": {
+               "hover": "#888888",
+               "regular": "#888888",
+               "unfocused": "#888888"
+              },
+              "text": "#eeeeee"
+             },
+             "regular": {
+              "backgrounds": {
+               "hover": "#0a1826",
+               "regular": "#0a1826",
+               "unfocused": "#0a1826"
+              },
+              "line": {
+               "hover": "#444444",
+               "regular": "#444444",
+               "unfocused": "#444444"
+              },
+              "text": "#aaaaaa"
+             },
+             "selected": {
+              "backgrounds": {
+               "hover": "#1a2d42",
+               "regular": "#1a2d42",
+               "unfocused": "#1a2d42"
+              },
+              "line": {
+               "hover": "#ff6e00",
+               "regular": "#ff6e00",
+               "unfocused": "#ff6e00"
+              },
+              "text": "#ffffff"
+             }
+            },
+            "window": {
+             "background": "#040d16",
+             "text": "#eeeeee"
+            }
+           },
+           "metadata": {
+            "iconTheme": "light"
+           },
+           "ctcMeta": {
+            "name": "Navy Orange",
+            "createdAt": "1970-01-01T00:00:00Z",
+            "modifiedAt": "1970-01-01T00:00:00Z",
+            "simpleTabSettings": false,
+            "checkeredRow": true,
+            "messageSeparator": false
+           }
+          }
+          '''
+          import json, pathlib
+
+          def edit(path, old, new):
+              p = pathlib.Path(path)
+              text = p.read_text(encoding="utf-8")
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected 1 match for {old!r}, found {count}")
+              p.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+          # 1. Navy Orange theme, built in and default (Dark fills in any missing values)
+          def merge(base, over):
+              for k, v in over.items():
+                  if isinstance(v, dict) and isinstance(base.get(k), dict):
+                      merge(base[k], v)
+                  else:
+                      base[k] = v
+              return base
+
+          themes = pathlib.Path("resources/themes")
+          base = json.loads((themes / "Dark.json").read_text(encoding="utf-8"))
+          (themes / "NavyOrange.json").write_text(
+              json.dumps(merge(base, json.loads(THEME)), indent=2), encoding="utf-8")
+
+          F = "src/singletons/Theme.cpp"
+          edit(F, '        .name = "Black",\n    },\n',
+                  '        .name = "Black",\n    },\n'
+                  '    {\n        .key = "Navy Orange",\n        .path = ":/themes/NavyOrange.json",\n'
+                  '        .name = "Navy Orange",\n    },\n')
+          F = "src/singletons/Theme.hpp"
+          edit(F, '{"/appearance/theme/name", "Dark"}', '{"/appearance/theme/name", "Navy Orange"}')
+          edit(F, '{"/appearance/theme/darkSystem", "Dark"}', '{"/appearance/theme/darkSystem", "Navy Orange"}')
+
+          # 2. Paste-to-upload on by default, using kappalol.com
+          F = "src/singletons/Settings.hpp"
+          edit(F, '"/external/imageUploader/enabled",\n                                        false}',
+                  '"/external/imageUploader/enabled",\n                                        true}')
+          edit(F, '{"/external/imageUploader/url", ""}',
+                  '{"/external/imageUploader/url", "https://kappalol.com/api/upload"}')
+          edit(F, '"/external/imageUploader/formField", ""}', '"/external/imageUploader/formField", "file"}')
+          edit(F, '{"/external/imageUploader/link", ""}', '{"/external/imageUploader/link", "{link}{ext}"}')
+          edit(F, '"/external/imageUploader/deletionLink", ""}', '"/external/imageUploader/deletionLink", "{delete}"}')
+
+          # 3. Rename to Northerino, kept separate from a normal Chatterino install
+          edit("src/main.cpp", 'setApplicationName("chatterino")', 'setApplicationName("Northerino")')
+          edit("src/singletons/Paths.cpp",
+               '#ifdef Q_OS_WIN\n        path.replace("chatterino", "Chatterino");\n\n        path += "2";\n#endif\n', '')
+          F = "src/common/Version.cpp"
+          edit(F, 'this->fullVersion_ = "Chatterino ";', 'this->fullVersion_ = "Northerino ";')
+          edit(F, 'L"ChatterinoTeam.Chatterino"', 'L"Northerino.Northerino"')
+          F = "src/common/Credentials.cpp"
+          p = pathlib.Path(F)
+          p.write_text(p.read_text(encoding="utf-8").replace('PasswordJob("chatterino")', 'PasswordJob("northerino")'),
+                       encoding="utf-8", newline="\n")
+          F = "src/util/WindowsHelper.cpp"
+          p = pathlib.Path(F)
+          p.write_text(p.read_text(encoding="utf-8").replace('("Chatterino"', '("Northerino"'),
+                       encoding="utf-8", newline="\n")
+          edit("src/widgets/splits/Split.cpp", 'msgBox.setWindowTitle("Chatterino");', 'msgBox.setWindowTitle("Northerino");')
+          edit("src/widgets/splits/Split.cpp", '"control of the Chatterino team. You may not be able to "',
+               '"control of Northerino. You may not be able to "')
+          # Leave the browser extension and notifications of a normal Chatterino alone
+          edit("src/Application.cpp", "    registerNmHost(paths);\n    this->nmServer->start();\n", "")
+          edit("src/singletons/Toasts.cpp", 'setAppName(L"Chatterino")', 'setAppName(L"Northerino")')
+          print("Northerino changes applied")
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4.3.0
+        with:
+          cache: true
+          modules: qtimageformats
+          version: 6.8.3
+
+      - name: Set up compiler
+        uses: ilammy/msvc-dev-cmd@v1.13.0
+
+      - name: Cache libraries
+        uses: actions/cache@v5
+        with:
+          key: northerino-conan-${{ hashFiles('conanfile.py') }}
+          path: ~/.conan2/
+
+      - name: Install libraries
+        shell: powershell
+        run: |
+          python -m pip install "conan==2.33.0"
+          conan profile detect -f
+          mkdir build
+          cd build
+          conan install .. -s build_type=RelWithDebInfo -c tools.cmake.cmaketoolchain:generator="NMake Makefiles" -b missing --output-folder=. -o with_openssl3="True"
+
+      - name: Compile
+        shell: pwsh
+        run: |
+          cd build
+          $env:CL = "/MP"
+          cmake -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmake" -DUSE_PRECOMPILED_HEADERS=ON -DCHATTERINO_UPDATER=OFF -DCHATTERINO_SPELLCHECK=On -DFORCE_JSON_GENERATION=On ..
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          nmake /S /NOLOGO
+
+      - name: Package
+        shell: pwsh
+        run: |
+          cd build
+          windeployqt bin/chatterino.exe --release --no-compiler-runtime --no-translations --no-opengl-sw --dir Northerino/
+          cp bin/chatterino.exe Northerino/northerino.exe
+          cp ../LICENSE Northerino/LICENSE.txt
+          ..\.CI\deploy-crt.ps1 Northerino
+
+      - name: Upload Northerino
+        uses: actions/upload-artifact@v7
+        with:
+          name: Northerino-windows
+          path: build/Northerino
