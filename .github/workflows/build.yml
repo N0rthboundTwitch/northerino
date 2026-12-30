@@ -1162,6 +1162,33 @@ jobs:
               target.write_bytes(base64.b64decode(data))
           print("Northerino icons added")
 
+      - name: Bigger message box
+        shell: python
+        run: |
+          # Bigger message box with bigger emote previews. Only the box you type in changes.
+          # To adjust later, change these two numbers.
+          BOX_SIZE = 1.6    # size of the message box and its text (1.0 = Chatterino)
+          EMOTE_SIZE = 1.1   # emote height compared to a line of text in the box
+
+          import pathlib
+
+          def edit(path, old, new, expected=1):
+              p = pathlib.Path(path)
+              text = p.read_text(encoding="utf-8")
+              count = text.count(old)
+              if count != expected:
+                  raise SystemExit(f"{path}: expected {expected} of {old!r}, found {count}")
+              p.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+          edit("src/widgets/splits/SplitInput.cpp",
+               "textEdit->setFont(\n        app->getFonts()->getFont(FontStyle::ChatMedium, this->scale()));",
+               "textEdit->setFont(\n        app->getFonts()->getFont(FontStyle::ChatMedium, "
+               f"this->scale() * {BOX_SIZE}F));", 2)
+          edit("src/widgets/splits/InputHighlighter.cpp",
+               "const qreal height = QFontMetricsF(font).height();",
+               f"const qreal height = QFontMetricsF(font).height() * {EMOTE_SIZE};")
+          print("Bigger message box added")
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4.3.0
         with:
