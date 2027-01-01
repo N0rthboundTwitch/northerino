@@ -322,9 +322,9 @@ jobs:
               bool overlay;
           };
 
-          /// Emote names in one line of text, except the word that is still being typed
+          /// Emote names in one line of text
           std::vector<PreviewWord> previewWords(TwitchChannel *twitch,
-                                                const QString &text, int cursor)
+                                                const QString &text)
           {
               static const QRegularExpression token(R"(\\S+)");
               std::vector<PreviewWord> words;
@@ -335,11 +335,7 @@ jobs:
                   auto match = it.next();
                   const int start = static_cast<int>(match.capturedStart());
                   const int length = static_cast<int>(match.capturedLength());
-                  EmotePtr emote;
-                  if (cursor <= start || cursor > start + length)
-                  {
-                      emote = findEmote(twitch, match.captured());
-                  }
+                  EmotePtr emote = findEmote(twitch, match.captured());
                   if (emote)
                   {
                       words.push_back(
@@ -377,9 +373,13 @@ jobs:
               this->overlay_->resize(edit->viewport()->size());
               this->overlay_->show();
 
-              QObject::connect(edit, &QTextEdit::cursorPositionChanged, this, [this] {
-                  this->refreshEmotes();
-              });
+              // Queued, so it runs after typing, completion or pasting has finished
+              QObject::connect(
+                  edit, &QTextEdit::textChanged, this,
+                  [this] {
+                      this->refreshEmotes();
+                  },
+                  Qt::QueuedConnection);
               // Repaints animated emotes and picks up images as they finish loading
               this->timer_.setInterval(40);
               QObject::connect(&this->timer_, &QTimer::timeout, this, [this] {
@@ -439,12 +439,10 @@ jobs:
           {
               QString widths;
               auto twitch = this->channel.lock();
-              const auto cursor = this->edit_->textCursor();
               for (auto block = this->document()->begin(); block.isValid();
                    block = block.next())
               {
-                  const int pos = block == cursor.block() ? cursor.positionInBlock() : -1;
-                  for (const auto &word : previewWords(twitch.get(), block.text(), pos))
+                  for (const auto &word : previewWords(twitch.get(), block.text()))
                   {
                       const auto size =
                           previewSize(word.emote, this->document()->defaultFont());
@@ -460,14 +458,11 @@ jobs:
               {
                   return;
               }
-              const auto cursor = this->edit_->textCursor();
-              const auto block = this->currentBlock();
-              const int pos = block == cursor.block() ? cursor.positionInBlock() : -1;
               const QFont font = this->document()->defaultFont();
               const QFontMetricsF metrics(font);
               auto twitch = this->channel.lock();
 
-              for (const auto &word : previewWords(twitch.get(), text, pos))
+              for (const auto &word : previewWords(twitch.get(), text))
               {
                   const qreal target =
                       word.overlay ? 0 : previewSize(word.emote, font).width();
@@ -492,19 +487,17 @@ jobs:
               const QPointF scroll(this->edit_->horizontalScrollBar()->value(),
                                    this->edit_->verticalScrollBar()->value());
               const QFont font = this->document()->defaultFont();
-              const auto cursor = this->edit_->textCursor();
               auto twitch = this->channel.lock();
               QRectF previous;
 
               for (auto block = this->document()->begin(); block.isValid();
                    block = block.next())
               {
-                  const int pos = block == cursor.block() ? cursor.positionInBlock() : -1;
                   const QPointF origin =
                       this->document()->documentLayout()->blockBoundingRect(block)
                           .topLeft() -
                       scroll;
-                  for (const auto &word : previewWords(twitch.get(), block.text(), pos))
+                  for (const auto &word : previewWords(twitch.get(), block.text()))
                   {
                       const auto line = block.layout()->lineForTextPosition(word.start);
                       if (!line.isValid())
