@@ -251,6 +251,8 @@ jobs:
               QWidget *overlay_ = nullptr;
               QTimer timer_;
               QString lastWidths_;
+              bool refreshing_ = false;
+              bool refreshQueued_ = false;
               bool spellCheckEnabled_ = true;
 
               /// Visit all words''')
@@ -373,13 +375,6 @@ jobs:
               this->overlay_->resize(edit->viewport()->size());
               this->overlay_->show();
 
-              // Queued, so it runs after typing, completion or pasting has finished
-              QObject::connect(
-                  edit, &QTextEdit::textChanged, this,
-                  [this] {
-                      this->refreshEmotes();
-                  },
-                  Qt::QueuedConnection);
               // Repaints animated emotes and picks up images as they finish loading
               this->timer_.setInterval(40);
               QObject::connect(&this->timer_, &QTimer::timeout, this, [this] {
@@ -421,7 +416,9 @@ jobs:
               }
               {
                   const QSignalBlocker blocker(this->edit_);
+                  this->refreshing_ = true;
                   this->rehighlight();
+                  this->refreshing_ = false;
               }
               this->lastWidths_ = this->emoteWidths();
               if (this->lastWidths_.isEmpty())
@@ -457,6 +454,16 @@ jobs:
               if (!this->edit_)
               {
                   return;
+              }
+              // This runs for every text change, even when the input box has muted its
+              // signals (Tab completion does), so the redraw timer is started from here
+              if (!this->refreshing_ && !this->refreshQueued_)
+              {
+                  this->refreshQueued_ = true;
+                  QTimer::singleShot(0, this, [this] {
+                      this->refreshQueued_ = false;
+                      this->refreshEmotes();
+                  });
               }
               const QFont font = this->document()->defaultFont();
               const QFontMetricsF metrics(font);
